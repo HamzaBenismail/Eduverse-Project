@@ -1,0 +1,47 @@
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+.obsidian/
+
+# Node / Vue.js
+node_modules/
+dist/
+coverage/
+
+# PHP / Laravel
+vendor/
+bootstrap/cache/*.php
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/logs/*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Docker and local runtime data
+docker-compose.override.yml
+*.pid
+*.sock
+
+# Eduverse generated data
+eduverse-platform/storage/uploads/*
+!eduverse-platform/storage/uploads/.gitkeep
+eduverse-platform/storage/ollama/*
+!eduverse-platform/storage/ollama/.gitkeep
+
+# Logs
+*.log

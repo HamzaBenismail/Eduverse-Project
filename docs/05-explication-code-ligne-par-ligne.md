@@ -940,3 +940,567 @@ Rôle du fichier : configurer les files d'attente et l'enregistrement des jobs �
 ```
 
 Cette ligne indique que les jobs échoués utilisent PostgreSQL comme connexion par défaut si aucune autre connexion n'est fournie.
+
+## Lot 3 : Extraction de texte, service IA Python/Ollama et transformation en notes
+
+### 32. `database/migrations/2026_05_22_000004_add_content_processing_fields_to_uploaded_files_table.php`
+
+Rôle du fichier : ajouter les champs nécessaires au traitement des contenus téléversés.
+
+```php
+$table->longText('extracted_text')->nullable();
+```
+
+Cette ligne stocke le texte extrait depuis le fichier original.
+
+```php
+$table->json('extraction_metadata')->nullable();
+$table->timestamp('extracted_at')->nullable();
+```
+
+Ces lignes stockent les informations techniques de l'extraction et sa date d'exécution.
+
+```php
+$table->string('notes_title')->nullable();
+$table->longText('notes_markdown')->nullable();
+```
+
+Ces lignes stockent le titre et les notes techniques générées en Markdown.
+
+```php
+$table->json('notes_metadata')->nullable();
+$table->timestamp('notes_generated_at')->nullable();
+$table->text('processing_error')->nullable();
+```
+
+Ces lignes conservent les métadonnées IA, la date de génération et le dernier message d'erreur éventuel.
+
+### 33. `app/Models/UploadedFile.php`
+
+Les nouveaux champs ont été ajoutés à `$fillable` afin que Laravel puisse les mettre à jour de manière contrôlée.
+
+```php
+'extraction_metadata' => 'array',
+'extracted_at' => 'datetime',
+'notes_metadata' => 'array',
+'notes_generated_at' => 'datetime',
+```
+
+Ces casts transforment automatiquement les colonnes JSON en tableaux PHP et les dates en objets date Laravel.
+
+### 34. `config/services.php` et `.env.example`
+
+```php
+'ai_service' => [
+    'url' => env('AI_SERVICE_URL', 'http://127.0.0.1:8001'),
+    'timeout' => env('AI_SERVICE_TIMEOUT', 90),
+],
+```
+
+Ce bloc déclare l'URL et le délai maximal du microservice Python. Le backend Laravel n'appelle pas Ollama directement : il passe par ce service interne.
+
+```env
+AI_SERVICE_URL=http://127.0.0.1:8001
+AI_SERVICE_TIMEOUT=90
+```
+
+Ces variables permettent de changer l'adresse du service IA sans modifier le code.
+
+### 35. `app/Services/AiContentService.php`
+
+Rôle du fichier : centraliser les appels HTTP de Laravel vers le service Python.
+
+```php
+Storage::disk('local')->get($file->path);
+```
+
+Cette ligne lit le fichier depuis le stockage privé Laravel.
+
+```php
+'content_base64' => base64_encode($contents),
+```
+
+Cette ligne transforme le fichier en base64 pour l'envoyer proprement au service Python dans une requête JSON.
+
+```php
+$this->client()->post('/extract-text', [...]);
+```
+
+Cette ligne appelle l'endpoint Python responsable de l'extraction de texte.
+
+```php
+$this->client()->post('/generate-notes', [...]);
+```
+
+Cette ligne appelle l'endpoint Python responsable de la génération de notes via Ollama.
+
+```php
+Http::baseUrl(...)->timeout(...)->acceptJson()->asJson();
+```
+
+Ce bloc construit un client HTTP commun avec URL de base, délai maximal et format JSON.
+
+### 36. `app/Http/Controllers/Api/FileController.php`
+
+Trois nouvelles actions ont été ajoutées.
+
+```php
+public function extractText(...)
+```
+
+Cette méthode vérifie l'accès au fichier, confirme que le fichier existe sur le disque privé, puis déclenche l'extraction.
+
+```php
+public function generateNotes(...)
+```
+
+Cette méthode génère les notes techniques. Si le texte n'est pas encore extrait, elle lance d'abord l'extraction automatiquement.
+
+```php
+public function notes(...)
+```
+
+Cette méthode renvoie les notes générées pour l'affichage frontend.
+
+```php
+private function runTextExtraction(...)
+```
+
+Cette méthode privée évite de dupliquer la logique d'extraction entre l'endpoint d'extraction et l'endpoint de génération des notes.
+
+Les statuts utilisés dans ce lot sont : `extracting`, `extracted`, `transforming`, `notes_ready` et `failed`.
+
+### 37. `routes/api.php`
+
+```php
+Route::post('/files/{file}/extract-text', ...);
+Route::post('/files/{file}/notes', ...);
+Route::get('/files/{file}/notes', ...);
+```
+
+Ces routes ajoutent l'extraction, la transformation en notes et la consultation des notes.
+
+### 38. `ai-service/app/main.py`
+
+Rôle du fichier : exposer l'API FastAPI du service IA.
+
+```python
+load_dotenv()
+```
+
+Cette ligne charge les variables d'environnement du service IA.
+
+```python
+@app.post("/extract-text")
+```
+
+Cet endpoint reçoit un fichier encodé en base64 et renvoie le texte extrait.
+
+```python
+@app.post("/generate-notes")
+```
+
+Cet endpoint reçoit du texte déjà extrait et renvoie des notes techniques en Markdown.
+
+### 39. `ai-service/app/schemas.py`
+
+Ce fichier définit les schémas Pydantic des requêtes et réponses.
+
+`ExtractTextRequest` valide le nom du fichier, son type MIME et son contenu base64.
+
+`GenerateNotesRequest` valide le titre, le texte source et le niveau d'assistance IA.
+
+`ExtractTextResponse` et `GenerateNotesResponse` structurent les réponses envoyées à Laravel.
+
+### 40. `ai-service/app/services/extraction.py`
+
+Rôle du fichier : extraire du texte depuis plusieurs formats.
+
+```python
+TEXT_EXTENSIONS = {...}
+```
+
+Ce bloc liste les fichiers lus comme texte simple : TXT, Markdown, JSON, HTML, CSS, JavaScript, Python, Java, C, C++, PHP.
+
+```python
+base64.b64decode(content_base64, validate=True)
+```
+
+Cette ligne reconstruit les octets du fichier à partir du JSON reçu.
+
+```python
+extract_pdf(...)
+extract_docx(...)
+extract_pptx(...)
+```
+
+Ces fonctions utilisent respectivement `pypdf`, `python-docx` et `python-pptx`.
+
+```python
+normalize_text(...)
+```
+
+Cette fonction nettoie les espaces inutiles et conserve un texte lisible pour l'IA.
+
+### 41. `ai-service/app/services/ollama.py`
+
+Rôle du fichier : construire le prompt et communiquer avec Ollama.
+
+```python
+OLLAMA_BASE_URL = os.getenv(...)
+OLLAMA_MODEL = os.getenv(...)
+```
+
+Ces lignes rendent le modèle et l'adresse Ollama configurables.
+
+```python
+client.post("/api/generate", json={...})
+```
+
+Cette ligne appelle l'API locale d'Ollama.
+
+```python
+build_notes_prompt(...)
+```
+
+Cette fonction prépare un prompt pédagogique demandant des notes techniques structurées en français.
+
+```python
+fallback_notes(...)
+```
+
+Cette fonction produit une réponse de développement lorsque `AI_ALLOW_FALLBACK=true` et qu'Ollama n'est pas joignable.
+
+### 42. `ai-service/requirements.txt` et `ai-service/.env.example`
+
+Les paquets `pypdf`, `python-docx` et `python-pptx` ont été ajoutés pour l'extraction de fichiers pédagogiques.
+
+Le fichier `.env.example` documente :
+
+- `OLLAMA_BASE_URL` ;
+- `OLLAMA_MODEL` ;
+- `OLLAMA_TIMEOUT` ;
+- `OLLAMA_MAX_CHARS` ;
+- `OLLAMA_NUM_PREDICT` ;
+- `OLLAMA_TEMPERATURE` ;
+- `AI_ALLOW_FALLBACK`.
+
+`OLLAMA_TIMEOUT` est volontairement inférieur à `AI_SERVICE_TIMEOUT` côté Laravel. Ainsi, si Ollama est trop lent, le service Python peut renvoyer une réponse de développement avant que Laravel ne coupe la requête.
+
+### 43. `frontend/src/pages/UploadsPage.vue`
+
+La page des uploads affiche maintenant les actions liées au traitement de contenu.
+
+```js
+extractText(file)
+```
+
+Cette fonction appelle Laravel pour extraire le texte d'un fichier.
+
+```js
+generateNotes(file)
+```
+
+Cette fonction appelle Laravel pour transformer le contenu en notes techniques.
+
+```js
+loadNotes(file)
+```
+
+Cette fonction récupère les notes générées et les affiche dans la page.
+
+```js
+statusLabel(status)
+```
+
+Cette fonction transforme les statuts techniques en libellés plus lisibles.
+
+### 44. `frontend/src/style.css`
+
+Des styles ont été ajoutés pour :
+
+- les boutons secondaires ;
+- les actions de fichier ;
+- les erreurs de traitement ;
+- le panneau de prévisualisation Markdown des notes.
+
+### 45. `tests/Feature/FileUploadApiTest.php`
+
+Deux tests ont été ajoutés.
+
+```php
+Http::fake([...]);
+```
+
+Cette ligne simule le service Python sans dépendre d'un vrai serveur IA pendant les tests.
+
+Le premier test vérifie l'extraction de texte d'un fichier téléversé.
+
+Le deuxième test vérifie la génération et la consultation des notes.
+
+### 46. `ai-service/tests/test_ai_service.py`
+
+Ce fichier teste directement le microservice Python.
+
+Le premier test envoie un fichier texte encodé en base64 à `/extract-text` et vérifie que le texte est correctement extrait.
+
+Le deuxième test force une URL Ollama locale indisponible et vérifie que le mode `AI_ALLOW_FALLBACK=true` produit quand même des notes Markdown de développement.
+
+### 47. `.gitignore`
+
+Les dossiers temporaires Python générés par les outils de test et de lint ont été ignorés :
+
+- `pytest-cache-files-*` ;
+- `eduverse-platform/ai-service/.tmp/`.
+
+Cela évite que Git tente de suivre des caches locaux ou des dossiers temporaires verrouillés par Windows.
+
+## Lot 4 : Génération d'évaluations, passage d'évaluations et correction automatique
+
+### 48. `database/migrations/2026_05_22_000005_create_assessments_table.php`
+
+Rôle du fichier : créer la table principale des évaluations.
+
+```php
+$table->foreignId('classroom_id')->constrained()->cascadeOnDelete();
+$table->foreignId('teacher_id')->constrained('users')->cascadeOnDelete();
+```
+
+Ces lignes relient chaque évaluation à une classe et à l'enseignant créateur.
+
+```php
+$table->foreignId('source_file_id')->nullable()->constrained('uploaded_files')->nullOnDelete();
+```
+
+Cette ligne garde le lien avec le fichier utilisé pour générer l'évaluation.
+
+```php
+$table->string('question_mode')->default('mixed');
+```
+
+Cette ligne stocke le type choisi par l'enseignant : `open`, `multiple_choice` ou `mixed`.
+
+```php
+$table->string('status')->default('draft');
+$table->timestamp('published_at')->nullable();
+```
+
+Ces lignes permettent de garder une évaluation en brouillon ou de la publier pour les étudiants.
+
+### 49. `database/migrations/2026_05_22_000006_create_assessment_questions_table.php`
+
+Rôle du fichier : créer les questions d'une évaluation.
+
+```php
+$table->string('type');
+```
+
+Cette ligne distingue les QCM des questions ouvertes.
+
+```php
+$table->json('options')->nullable();
+$table->string('correct_option')->nullable();
+```
+
+Ces lignes stockent les choix et la bonne réponse d'un QCM.
+
+```php
+$table->text('expected_answer')->nullable();
+```
+
+Cette ligne stocke la réponse attendue pour corriger une question ouverte.
+
+### 50. `database/migrations/2026_05_22_000007_create_assessment_submissions_table.php`
+
+Rôle du fichier : stocker les copies étudiantes et les réponses détaillées.
+
+```php
+$table->unique(['assessment_id', 'student_id']);
+```
+
+Cette ligne limite la première version à une copie par étudiant et par évaluation.
+
+```php
+$table->decimal('total_score', 6, 2);
+$table->decimal('max_score', 6, 2);
+```
+
+Ces lignes stockent la note obtenue et la note maximale.
+
+La table `assessment_answers` garde chaque réponse, son score, son feedback et les métadonnées de correction.
+
+### 51. Modèles `Assessment`, `AssessmentQuestion`, `AssessmentSubmission`, `AssessmentAnswer`
+
+Ces modèles représentent les nouvelles entités métier.
+
+`Assessment` relie une évaluation à sa classe, son enseignant, son fichier source, ses questions et ses soumissions.
+
+`AssessmentQuestion` stocke le type de question, l'énoncé, les options, la réponse attendue et les points.
+
+`AssessmentSubmission` représente la copie d'un étudiant.
+
+`AssessmentAnswer` représente une réponse corrigée.
+
+### 52. `app/Services/AiContentService.php`
+
+Deux méthodes ont été ajoutées.
+
+```php
+generateAssessment(array $payload)
+```
+
+Cette méthode appelle `/generate-assessment` sur le service Python.
+
+```php
+gradeOpenAnswer(array $payload)
+```
+
+Cette méthode appelle `/grade-open-answer` pour corriger une question ouverte.
+
+### 53. `app/Http/Controllers/Api/AssessmentController.php`
+
+Rôle du fichier : gérer tout le cycle d'une évaluation.
+
+```php
+index()
+```
+
+Cette méthode liste les évaluations visibles selon le rôle : l'enseignant voit ses évaluations, l'étudiant voit uniquement les évaluations publiées de ses classes.
+
+```php
+store()
+```
+
+Cette méthode permet à l'enseignant de générer une évaluation depuis un fichier déjà extrait ou transformé en notes.
+
+```php
+publish()
+```
+
+Cette méthode rend une évaluation visible aux étudiants.
+
+```php
+submit()
+```
+
+Cette méthode reçoit les réponses d'un étudiant, corrige les QCM dans Laravel et demande au service Python de corriger les questions ouvertes.
+
+```php
+gradeQuestion()
+```
+
+Cette méthode choisit la stratégie de correction selon le type de question.
+
+```php
+fallbackOpenAnswerGrade()
+```
+
+Cette méthode applique une correction heuristique par mots-clés si le service IA n'est pas disponible.
+
+### 54. `routes/api.php`
+
+Les routes suivantes ont été ajoutées :
+
+```php
+GET /api/assessments
+POST /api/assessments
+GET /api/assessments/{assessment}
+POST /api/assessments/{assessment}/publish
+POST /api/assessments/{assessment}/submit
+GET /api/assessments/{assessment}/submissions
+```
+
+Elles couvrent la génération, la publication, le passage et la consultation des soumissions.
+
+### 55. `ai-service/app/schemas.py`
+
+Les schémas Pydantic suivants ont été ajoutés :
+
+- `GenerateAssessmentRequest` ;
+- `GeneratedQuestion` ;
+- `GenerateAssessmentResponse` ;
+- `GradeOpenAnswerRequest` ;
+- `GradeOpenAnswerResponse`.
+
+Ils garantissent que les échanges entre Laravel et Python restent structurés.
+
+### 56. `ai-service/app/main.py`
+
+Deux endpoints ont été ajoutés.
+
+```python
+@app.post("/generate-assessment")
+```
+
+Cet endpoint génère des questions selon le mode demandé : QCM, questions ouvertes ou mixte.
+
+```python
+@app.post("/grade-open-answer")
+```
+
+Cet endpoint corrige une réponse ouverte et retourne un score avec feedback.
+
+### 57. `ai-service/app/services/ollama.py`
+
+Le service Ollama gère maintenant :
+
+- la génération de notes ;
+- la génération d'évaluations ;
+- la correction de réponses ouvertes ;
+- les réponses de secours en développement.
+
+```python
+build_assessment_prompt(...)
+```
+
+Cette fonction demande à Ollama de retourner uniquement un JSON avec les questions.
+
+```python
+parse_json_response(...)
+```
+
+Cette fonction extrait un objet JSON même si le modèle ajoute accidentellement du texte autour.
+
+```python
+fallback_assessment(...)
+```
+
+Cette fonction produit une évaluation simple lorsque Ollama n'est pas joignable.
+
+```python
+fallback_open_grade(...)
+```
+
+Cette fonction corrige une réponse ouverte par recouvrement de mots-clés.
+
+### 58. `frontend/src/pages/AssessmentsPage.vue`
+
+Rôle du fichier : interface des évaluations.
+
+Côté enseignant, la page permet de choisir une classe, un support source, un type de questions, un nombre de questions et une durée.
+
+Côté étudiant, la page permet d'ouvrir une évaluation publiée, de répondre aux QCM ou aux questions ouvertes, puis de soumettre la copie.
+
+Après soumission, le score total et le feedback par question sont affichés.
+
+### 59. `frontend/src/router/index.js` et `frontend/src/components/AppLayout.vue`
+
+La route `/assessments` a été ajoutée.
+
+La navigation principale contient maintenant un lien `Evaluations`.
+
+### 60. `tests/Feature/AssessmentApiTest.php`
+
+Ce fichier teste :
+
+- la génération d'une évaluation mixte par un enseignant ;
+- la soumission d'une copie par un étudiant ;
+- la correction automatique QCM et question ouverte ;
+- la visibilité limitée aux classes rejointes.
+
+### 61. `ai-service/tests/test_ai_service.py`
+
+Deux tests supplémentaires vérifient :
+
+- la génération d'une évaluation QCM en mode fallback ;
+- la correction d'une réponse ouverte en mode fallback.

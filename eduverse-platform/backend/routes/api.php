@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\AssessmentController;
 use App\Http\Controllers\Api\ClassroomController;
 use App\Http\Controllers\Api\FileController;
 use Illuminate\Support\Facades\Route;
@@ -38,6 +39,16 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/files', [FileController::class, 'index']);
     Route::post('/files', [FileController::class, 'store']);
     Route::get('/files/{file}', [FileController::class, 'show']);
+    Route::post('/files/{file}/extract-text', [FileController::class, 'extractText']);
+    Route::post('/files/{file}/notes', [FileController::class, 'generateNotes']);
+    Route::get('/files/{file}/notes', [FileController::class, 'notes']);
     Route::get('/files/{file}/download', [FileController::class, 'download']);
     Route::delete('/files/{file}', [FileController::class, 'destroy']);
+
+    Route::get('/assessments', [AssessmentController::class, 'index']);
+    Route::post('/assessments', [AssessmentController::class, 'store']);
+    Route::get('/assessments/{assessment}', [AssessmentController::class, 'show']);
+    Route::post('/assessments/{assessment}/publish', [AssessmentController::class, 'publish']);
+    Route::post('/assessments/{assessment}/submit', [AssessmentController::class, 'submit']);
+    Route::get('/assessments/{assessment}/submissions', [AssessmentController::class, 'submissions']);
 });

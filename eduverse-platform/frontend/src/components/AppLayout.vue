@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { BookOpen, DoorOpen, LayoutDashboard, LogOut, Upload, Users } from 'lucide-vue-next'
+import { BookOpen, ClipboardList, DoorOpen, LayoutDashboard, LogOut, Upload, Users } from 'lucide-vue-next'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -43,6 +43,10 @@ async function logout() {
         <router-link to="/uploads">
           <Upload :size="18" />
           <span>Uploads</span>
+        </router-link>
+        <router-link to="/assessments">
+          <ClipboardList :size="18" />
+          <span>Evaluations</span>
         </router-link>
       </nav>
 

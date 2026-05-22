@@ -117,6 +117,7 @@ textarea {
 }
 
 .primary-button,
+.secondary-button,
 .logout-button,
 .icon-button {
   display: inline-flex;
@@ -137,6 +138,19 @@ textarea {
 }
 
 .primary-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.secondary-button {
+  min-height: 36px;
+  border: 1px solid #cbd5e1;
+  padding: 0 11px;
+  color: #334155;
+  background: #ffffff;
+}
+
+.secondary-button:disabled {
   cursor: wait;
   opacity: 0.65;
 }
@@ -324,6 +338,100 @@ textarea {
   border-radius: 8px;
   padding: 14px;
   background: #fbfdff;
+}
+
+.file-item {
+  align-items: flex-start;
+}
+
+.file-summary {
+  min-width: 0;
+}
+
+.file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.inline-error {
+  color: #9f1239;
+}
+
+.notes-panel {
+  margin-top: 18px;
+  border-top: 1px solid #edf2f7;
+  padding-top: 18px;
+}
+
+.assessment-panel,
+.result-panel {
+  margin-top: 18px;
+  border-top: 1px solid #edf2f7;
+  padding-top: 18px;
+}
+
+.question-list {
+  display: grid;
+  gap: 14px;
+}
+
+.question-card {
+  display: grid;
+  gap: 12px;
+  border: 1px solid #edf2f7;
+  border-radius: 8px;
+  padding: 14px;
+  background: #ffffff;
+}
+
+.question-card p {
+  margin: 0;
+  color: #334155;
+}
+
+.question-heading,
+.option-row,
+.inline-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.question-heading {
+  justify-content: space-between;
+}
+
+.option-list {
+  display: grid;
+  gap: 8px;
+}
+
+.option-row,
+.inline-check {
+  color: #334155;
+  font-weight: 700;
+}
+
+.option-row input,
+.inline-check input {
+  width: auto;
+}
+
+.notes-preview {
+  max-height: 420px;
+  overflow: auto;
+  border: 1px solid #d9e3ef;
+  border-radius: 8px;
+  margin: 0;
+  padding: 16px;
+  color: #253044;
+  background: #f8fafc;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }
 
 .tag {

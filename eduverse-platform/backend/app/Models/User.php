@@ -62,6 +62,16 @@ class User extends Authenticatable
         return $this->hasMany(UploadedFile::class);
     }
 
+    public function authoredAssessments()
+    {
+        return $this->hasMany(Assessment::class, 'teacher_id');
+    }
+
+    public function assessmentSubmissions()
+    {
+        return $this->hasMany(AssessmentSubmission::class, 'student_id');
+    }
+
     public function isAdmin()
     {
         return $this->role === 'admin';

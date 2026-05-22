@@ -5,6 +5,7 @@ import RegisterPage from '../pages/RegisterPage.vue'
 import DashboardPage from '../pages/DashboardPage.vue'
 import ClassroomsPage from '../pages/ClassroomsPage.vue'
 import UploadsPage from '../pages/UploadsPage.vue'
+import AssessmentsPage from '../pages/AssessmentsPage.vue'
 
 const routes = [
   { path: '/', redirect: '/dashboard' },
@@ -13,6 +14,7 @@ const routes = [
   { path: '/dashboard', name: 'dashboard', component: DashboardPage, meta: { auth: true } },
   { path: '/classes', name: 'classes', component: ClassroomsPage, meta: { auth: true } },
   { path: '/uploads', name: 'uploads', component: UploadsPage, meta: { auth: true } },
+  { path: '/assessments', name: 'assessments', component: AssessmentsPage, meta: { auth: true } },
 ]
 
 const router = createRouter({

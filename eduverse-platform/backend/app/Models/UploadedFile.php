@@ -18,10 +18,22 @@ class UploadedFile extends Model
         'mime_type',
         'size_bytes',
         'status',
+        'extracted_text',
+        'extraction_metadata',
+        'extracted_at',
+        'notes_title',
+        'notes_markdown',
+        'notes_metadata',
+        'notes_generated_at',
+        'processing_error',
     ];
 
     protected $casts = [
         'size_bytes' => 'integer',
+        'extraction_metadata' => 'array',
+        'extracted_at' => 'datetime',
+        'notes_metadata' => 'array',
+        'notes_generated_at' => 'datetime',
     ];
 
     public function user()

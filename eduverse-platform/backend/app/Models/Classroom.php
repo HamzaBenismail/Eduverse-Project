@@ -56,4 +56,9 @@ class Classroom extends Model
     {
         return $this->hasMany(UploadedFile::class);
     }
+
+    public function assessments()
+    {
+        return $this->hasMany(Assessment::class);
+    }
 }

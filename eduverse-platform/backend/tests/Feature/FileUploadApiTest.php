@@ -7,6 +7,7 @@ use App\Models\UploadedFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile as TestUploadedFile;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -92,5 +93,74 @@ class FileUploadApiTest extends TestCase
         Sanctum::actingAs($other);
 
         $this->getJson("/api/files/{$file->id}/download")->assertForbidden();
+    }
+
+    public function test_user_can_extract_text_from_uploaded_file()
+    {
+        Storage::fake('local');
+        Http::fake([
+            'http://127.0.0.1:8001/extract-text' => Http::response([
+                'text' => 'Introduction to variables in PHP.',
+                'metadata' => ['strategy' => 'plain-text', 'characters' => 33],
+            ]),
+        ]);
+
+        $student = User::factory()->create();
+        Sanctum::actingAs($student);
+
+        Storage::disk('local')->put('uploads/lesson.txt', 'Introduction to variables in PHP.');
+        $file = UploadedFile::create([
+            'user_id' => $student->id,
+            'original_name' => 'lesson.txt',
+            'stored_name' => 'lesson.txt',
+            'path' => 'uploads/lesson.txt',
+            'mime_type' => 'text/plain',
+            'size_bytes' => 33,
+            'status' => 'uploaded',
+        ]);
+
+        $this->postJson("/api/files/{$file->id}/extract-text")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'extracted')
+            ->assertJsonPath('data.extracted_text', 'Introduction to variables in PHP.');
+
+        Http::assertSent(fn ($request) => $request->url() === 'http://127.0.0.1:8001/extract-text');
+    }
+
+    public function test_user_can_generate_notes_from_extracted_text()
+    {
+        Storage::fake('local');
+        Http::fake([
+            'http://127.0.0.1:8001/generate-notes' => Http::response([
+                'title' => 'lesson.txt',
+                'notes_markdown' => '# Variables PHP',
+                'metadata' => ['provider' => 'ollama', 'model' => 'llama3.1'],
+            ]),
+        ]);
+
+        $student = User::factory()->create();
+        Sanctum::actingAs($student);
+
+        Storage::disk('local')->put('uploads/lesson.txt', 'Variables are named values.');
+        $file = UploadedFile::create([
+            'user_id' => $student->id,
+            'original_name' => 'lesson.txt',
+            'stored_name' => 'lesson.txt',
+            'path' => 'uploads/lesson.txt',
+            'mime_type' => 'text/plain',
+            'size_bytes' => 27,
+            'status' => 'extracted',
+            'extracted_text' => 'Variables are named values.',
+        ]);
+
+        $this->postJson("/api/files/{$file->id}/notes")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'notes_ready')
+            ->assertJsonPath('data.notes_markdown', '# Variables PHP');
+
+        $this->getJson("/api/files/{$file->id}/notes")
+            ->assertOk()
+            ->assertJsonPath('data.title', 'lesson.txt')
+            ->assertJsonPath('data.notes_markdown', '# Variables PHP');
     }
 }

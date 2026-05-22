@@ -406,6 +406,9 @@ pydantic
 python-dotenv
 pytest
 ruff
+pypdf
+python-docx
+python-pptx
 ```
 
 Installation locale possible :
@@ -428,6 +431,9 @@ pip install -r requirements.txt
 | `python-dotenv` | Chargement des variables d'environnement. |
 | `pytest` | Tests du service IA. |
 | `ruff` | Lint et formatage Python. |
+| `pypdf` | Extraction du texte depuis les fichiers PDF. |
+| `python-docx` | Extraction du texte depuis les fichiers DOCX. |
+| `python-pptx` | Extraction du texte depuis les fichiers PPTX. |
 
 ## 16. Étape 11 : télécharger ou préparer le modèle Ollama
 

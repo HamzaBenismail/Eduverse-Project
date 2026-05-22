@@ -5,10 +5,13 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Classroom;
 use App\Models\UploadedFile;
+use App\Services\AiContentService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use RuntimeException;
+use Throwable;
 
 class FileController extends Controller
 {
@@ -87,6 +90,94 @@ class FileController extends Controller
         return Storage::disk('local')->download($file->path, $file->original_name);
     }
 
+    public function extractText(Request $request, UploadedFile $file, AiContentService $aiContentService)
+    {
+        $this->authorizeFileAccess($request, $file);
+
+        abort_unless(Storage::disk('local')->exists($file->path), 404, 'File not found on disk.');
+
+        try {
+            $file = $this->runTextExtraction($file, $aiContentService);
+        } catch (Throwable $exception) {
+            $file->forceFill([
+                'status' => 'failed',
+                'processing_error' => $exception->getMessage(),
+            ])->save();
+
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'data' => $file->fresh(['user', 'classroom']),
+            ], 502);
+        }
+
+        return response()->json(['data' => $file]);
+    }
+
+    public function generateNotes(Request $request, UploadedFile $file, AiContentService $aiContentService)
+    {
+        $this->authorizeFileAccess($request, $file);
+
+        abort_unless(Storage::disk('local')->exists($file->path), 404, 'File not found on disk.');
+
+        try {
+            if (! $file->extracted_text) {
+                $file = $this->runTextExtraction($file, $aiContentService);
+            }
+
+            $file->forceFill([
+                'status' => 'transforming',
+                'processing_error' => null,
+            ])->save();
+
+            $aiLevel = $file->classroom?->default_ai_level;
+            $result = $aiContentService->generateNotes($file, $aiLevel);
+            $notes = trim($result['notes_markdown'] ?? '');
+
+            if ($notes === '') {
+                throw new RuntimeException('The AI service returned empty notes.');
+            }
+
+            $file->forceFill([
+                'status' => 'notes_ready',
+                'notes_title' => $result['title'] ?? $file->original_name,
+                'notes_markdown' => $notes,
+                'notes_metadata' => $result['metadata'] ?? [],
+                'notes_generated_at' => now(),
+                'processing_error' => null,
+            ])->save();
+        } catch (Throwable $exception) {
+            $file->forceFill([
+                'status' => 'failed',
+                'processing_error' => $exception->getMessage(),
+            ])->save();
+
+            return response()->json([
+                'message' => $exception->getMessage(),
+                'data' => $file->fresh(['user', 'classroom']),
+            ], 502);
+        }
+
+        return response()->json(['data' => $file->fresh(['user', 'classroom'])]);
+    }
+
+    public function notes(Request $request, UploadedFile $file)
+    {
+        $this->authorizeFileAccess($request, $file);
+
+        abort_unless($file->notes_markdown, 404, 'No notes have been generated for this file yet.');
+
+        return response()->json([
+            'data' => [
+                'file_id' => $file->id,
+                'title' => $file->notes_title,
+                'notes_markdown' => $file->notes_markdown,
+                'metadata' => $file->notes_metadata ?? [],
+                'generated_at' => $file->notes_generated_at,
+                'status' => $file->status,
+            ],
+        ]);
+    }
+
     public function destroy(Request $request, UploadedFile $file)
     {
         $this->authorizeFileAccess($request, $file);
@@ -95,6 +186,31 @@ class FileController extends Controller
         $file->delete();
 
         return response()->noContent();
+    }
+
+    private function runTextExtraction(UploadedFile $file, AiContentService $aiContentService): UploadedFile
+    {
+        $file->forceFill([
+            'status' => 'extracting',
+            'processing_error' => null,
+        ])->save();
+
+        $result = $aiContentService->extractText($file);
+        $text = trim($result['text'] ?? '');
+
+        if ($text === '') {
+            throw new RuntimeException('No readable text was found in this file.');
+        }
+
+        $file->forceFill([
+            'status' => 'extracted',
+            'extracted_text' => $text,
+            'extraction_metadata' => $result['metadata'] ?? [],
+            'extracted_at' => now(),
+            'processing_error' => null,
+        ])->save();
+
+        return $file->fresh(['user', 'classroom']);
     }
 
     private function authorizeClassroomAccess(Request $request, Classroom $classroom)

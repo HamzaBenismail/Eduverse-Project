@@ -5,9 +5,9 @@ Eduverse est une plateforme web intelligente pour l'enseignement de la programma
 Le dépôt contient la documentation et le premier socle technique du projet :
 
 - `docs/` : rapports, exigences et diagrammes UML ;
-- `eduverse-platform/backend/` : API Laravel avec authentification, rôles, classes et upload de fichiers ;
-- `eduverse-platform/frontend/` : application Vue.js avec pages de connexion, inscription, dashboard, classes et uploads ;
-- `eduverse-platform/ai-service/` : base du futur service Python/Ollama ;
+- `eduverse-platform/backend/` : API Laravel avec authentification, rôles, classes, upload de fichiers, extraction de texte, génération de notes, évaluations et correction automatique ;
+- `eduverse-platform/frontend/` : application Vue.js avec pages de connexion, inscription, dashboard, classes, uploads, actions IA sur fichiers et évaluations ;
+- `eduverse-platform/ai-service/` : service Python/FastAPI pour extraction de texte, génération de notes, génération d'évaluations et correction de réponses ouvertes via Ollama ;
 - `.github/workflows/` : futur CI/CD avec GitHub Actions.
 
 Le guide de création étape par étape est disponible ici :

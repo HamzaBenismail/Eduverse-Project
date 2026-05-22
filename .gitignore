@@ -30,8 +30,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+pytest-cache-files-*/
 .venv/
 venv/
+eduverse-platform/ai-service/.tmp/
 
 # Docker and local runtime data
 docker-compose.override.yml

@@ -357,7 +357,7 @@ Le modèle de données repose sur les entités suivantes :
 
 ### 5.3 Base de données
 
-Le système utilisera une base de données relationnelle. Les choix recommandés sont MySQL ou PostgreSQL.
+Le système utilisera PostgreSQL comme base de données relationnelle principale.
 
 La base de données stockera :
 

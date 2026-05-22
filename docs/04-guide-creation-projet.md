@@ -116,6 +116,7 @@ Même si Docker peut exécuter presque tout, ces outils sont utiles localement :
 | Outil | Utilité |
 | --- | --- |
 | PHP 8.2+ | Commandes Laravel locales si nécessaire. |
+| Extension PHP `pdo_pgsql` | Connexion Laravel à PostgreSQL. |
 | Composer | Installation des dépendances PHP. |
 | Node.js LTS | Installation et lancement de Vue.js localement. |
 | npm | Gestion des dépendances frontend. |
@@ -129,6 +130,7 @@ git --version
 docker --version
 docker compose version
 php -v
+php -m
 composer --version
 node -v
 npm -v
@@ -465,7 +467,7 @@ Il devra déclarer les services suivants :
 | `frontend` | Dockerfile Node ou image Node LTS | Application Vue.js. |
 | `ai-service` | Dockerfile Python | Service FastAPI. |
 | `ollama` | Image Ollama | Modèle IA local. |
-| `database` | MySQL ou PostgreSQL | Base relationnelle. |
+| `database` | PostgreSQL | Base relationnelle. |
 | `redis` | Redis Alpine | Cache et queues. |
 
 ## 18. Étape 13 : commandes Docker essentielles
@@ -641,7 +643,7 @@ Quand la configuration technique sera prête, développer les fonctionnalités d
 | Branche `develop` créée | Après premier push |
 | Docker Desktop installé | À vérifier |
 | Git installé | À vérifier |
-| Choix base de données confirmé | MySQL ou PostgreSQL |
+| Choix base de données confirmé | PostgreSQL |
 | Choix modèle Ollama confirmé | À confirmer selon machine |
 
 ## 25. Résumé de l'ordre complet

@@ -65,7 +65,7 @@ Le projet adopte une approche MVC adaptée à une architecture moderne distribu�
 | Contrôleur | Laravel | Réception des requêtes HTTP, validation, orchestration des services, réponses API et contrôle d'accès. |
 | Modèle | Laravel Eloquent | Entités métier, relations, accès à la base de données et règles de persistance. |
 | Service IA | Python + Ollama | Traitement IA, génération de contenu, assistance, notation et communication avec le modèle local. |
-| Base de données | MySQL ou PostgreSQL | Stockage relationnel des utilisateurs, classes, contenus, évaluations, résultats et journaux. |
+| Base de données | PostgreSQL | Stockage relationnel des utilisateurs, classes, contenus, évaluations, résultats et journaux. |
 
 ### 5.2 Architecture logique
 
@@ -101,7 +101,7 @@ Le projet sera exécuté avec Docker afin de garantir un environnement reproduct
 | `backend` | API Laravel, contrôleurs, modèles, services métier et routes. |
 | `ai-service` | Microservice Python exposant des endpoints internes pour les fonctionnalités IA. |
 | `ollama` | Serveur local Ollama hébergeant le modèle IA téléchargé. |
-| `database` | Base de données MySQL ou PostgreSQL. |
+| `database` | Base de données PostgreSQL. |
 | `redis` | Cache, sessions, files d'attente et communication temps réel selon les besoins. |
 | `nginx` | Reverse proxy possible pour exposer le frontend et le backend en production. |
 

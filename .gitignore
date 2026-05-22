@@ -18,6 +18,7 @@ coverage/
 
 # PHP / Laravel
 vendor/
+.phpunit.result.cache
 bootstrap/cache/*.php
 storage/framework/cache/*
 storage/framework/sessions/*
@@ -36,6 +37,11 @@ venv/
 docker-compose.override.yml
 *.pid
 *.sock
+
+# Old root-level generated app folders. Official code lives in eduverse-platform/.
+/backend/
+/frontend/
+/ai-service/
 
 # Eduverse generated data
 eduverse-platform/storage/uploads/*

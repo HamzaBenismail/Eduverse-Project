@@ -56,6 +56,33 @@ class AiContentService
         return $response->json();
     }
 
+    public function generateAssessmentFromFiles(array $payload, $sourceFiles): array
+    {
+        $files = [];
+
+        foreach ($sourceFiles as $sourceFile) {
+            if (! Storage::disk('local')->exists($sourceFile->path)) {
+                throw new RuntimeException("The source file '{$sourceFile->original_name}' could not be read.");
+            }
+
+            $files[] = [
+                'filename' => $sourceFile->original_name,
+                'mime_type' => $sourceFile->mime_type,
+                'content_base64' => base64_encode(Storage::disk('local')->get($sourceFile->path)),
+            ];
+        }
+
+        $response = $this->client()->post('/generate-assessment-from-files', array_merge($payload, [
+            'files' => $files,
+        ]));
+
+        if (! $response->successful()) {
+            throw new RuntimeException($this->errorMessage($response->json(), 'Assessment generation from files failed.'));
+        }
+
+        return $response->json();
+    }
+
     public function gradeOpenAnswer(array $payload): array
     {
         $response = $this->client()->post('/grade-open-answer', $payload);
@@ -71,6 +98,7 @@ class AiContentService
     {
         return Http::baseUrl(rtrim(config('services.ai_service.url'), '/'))
             ->timeout((int) config('services.ai_service.timeout', 90))
+            ->connectTimeout(10)
             ->acceptJson()
             ->asJson();
     }

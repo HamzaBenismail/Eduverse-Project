@@ -19,6 +19,7 @@ class AssessmentAnswer extends Model
         'max_score',
         'feedback',
         'grading_metadata',
+        'teacher_adjusted',
     ];
 
     protected $casts = [
@@ -26,6 +27,7 @@ class AssessmentAnswer extends Model
         'score' => 'float',
         'max_score' => 'float',
         'grading_metadata' => 'array',
+        'teacher_adjusted' => 'boolean',
     ];
 
     public function submission()

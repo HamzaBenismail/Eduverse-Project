@@ -33,6 +33,9 @@
         }
     },
     "scripts": {
+        "serve:local": [
+            "@php -d upload_max_filesize=25M -d post_max_size=30M -d memory_limit=512M -d max_execution_time=240 artisan serve --host=127.0.0.1 --port=8000"
+        ],
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"

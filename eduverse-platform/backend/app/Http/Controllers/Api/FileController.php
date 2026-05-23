@@ -15,6 +15,8 @@ use Throwable;
 
 class FileController extends Controller
 {
+    private const MAX_UPLOAD_KB = 20480;
+    private const MAX_UPLOAD_MB = 20;
     private const ALLOWED_EXTENSIONS = [
         'pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt',
         'py', 'java', 'js', 'c', 'cpp', 'php', 'html', 'css', 'json', 'md',
@@ -42,9 +44,9 @@ class FileController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'file' => ['required', 'file', 'max:20480'],
+            'file' => ['required', 'file', 'max:'.self::MAX_UPLOAD_KB],
             'classroom_id' => ['nullable', Rule::exists('classrooms', 'id')],
-        ]);
+        ], $this->uploadValidationMessages());
 
         $file = $data['file'];
         $extension = strtolower($file->getClientOriginalExtension());
@@ -186,6 +188,25 @@ class FileController extends Controller
         $file->delete();
 
         return response()->noContent();
+    }
+
+    private function uploadValidationMessages(): array
+    {
+        return [
+            'file.required' => $this->phpUploadLimitMessage(),
+            'file.uploaded' => $this->phpUploadLimitMessage(),
+            'file.file' => 'Le support choisi doit etre un fichier valide.',
+            'file.max' => 'Le fichier ne doit pas depasser '.self::MAX_UPLOAD_MB.' MB.',
+        ];
+    }
+
+    private function phpUploadLimitMessage(): string
+    {
+        return 'Le fichier n a pas ete recu par PHP. Si vous avez choisi un fichier, il depasse probablement la limite PHP locale actuelle: upload_max_filesize='
+            .ini_get('upload_max_filesize')
+            .', post_max_size='
+            .ini_get('post_max_size')
+            .'. Lancez le backend avec backend/start-local.ps1 ou augmentez ces valeurs dans php.ini.';
     }
 
     private function runTextExtraction(UploadedFile $file, AiContentService $aiContentService): UploadedFile

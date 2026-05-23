@@ -15,9 +15,20 @@ const notesLoadingId = ref(null)
 const activeNotes = ref(null)
 const error = ref('')
 const success = ref('')
+const maxUploadBytes = 20 * 1024 * 1024
 
 function onFileChange(event) {
-  selectedFile.value = event.target.files[0] || null
+  const file = event.target.files[0] || null
+
+  if (file && file.size > maxUploadBytes) {
+    selectedFile.value = null
+    event.target.value = ''
+    error.value = 'Le fichier ne doit pas depasser 20 MB.'
+    return
+  }
+
+  selectedFile.value = file
+  error.value = ''
 }
 
 async function loadData() {
@@ -126,6 +137,7 @@ function replaceFile(updatedFile) {
 
 function formatSize(bytes) {
   if (!bytes) return '0 KB'
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
   return `${Math.round(bytes / 1024)} KB`
 }
 
@@ -159,8 +171,15 @@ onMounted(loadData)
         <form class="stacked-form" @submit.prevent="uploadFile">
           <label>
             Fichier
-            <input type="file" @change="onFileChange" />
+            <input
+              type="file"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.py,.java,.js,.c,.cpp,.php,.html,.css,.json,.md"
+              @change="onFileChange"
+            />
           </label>
+          <p v-if="selectedFile" class="muted-text">
+            {{ selectedFile.name }} - {{ formatSize(selectedFile.size) }}
+          </p>
 
           <label>
             Classe associee

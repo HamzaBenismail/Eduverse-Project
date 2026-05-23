@@ -48,7 +48,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/assessments', [AssessmentController::class, 'index']);
     Route::post('/assessments', [AssessmentController::class, 'store']);
     Route::get('/assessments/{assessment}', [AssessmentController::class, 'show']);
+    Route::put('/assessments/{assessment}', [AssessmentController::class, 'update']);
     Route::post('/assessments/{assessment}/publish', [AssessmentController::class, 'publish']);
     Route::post('/assessments/{assessment}/submit', [AssessmentController::class, 'submit']);
     Route::get('/assessments/{assessment}/submissions', [AssessmentController::class, 'submissions']);
+    Route::put('/assessment-submissions/{submission}/review', [AssessmentController::class, 'reviewSubmission']);
 });

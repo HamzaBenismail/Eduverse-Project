@@ -45,6 +45,12 @@ class Assessment extends Model
         return $this->belongsTo(UploadedFile::class, 'source_file_id');
     }
 
+    public function sourceFiles()
+    {
+        return $this->belongsToMany(UploadedFile::class, 'assessment_uploaded_file')
+            ->withTimestamps();
+    }
+
     public function questions()
     {
         return $this->hasMany(AssessmentQuestion::class)->orderBy('order_column');

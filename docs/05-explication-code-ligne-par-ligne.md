@@ -1465,7 +1465,7 @@ Cette fonction extrait un objet JSON même si le modèle ajoute accidentellement
 fallback_assessment(...)
 ```
 
-Cette fonction produit une évaluation simple lorsque Ollama n'est pas joignable.
+Cette ancienne fonction de secours a ete retiree ensuite. Les evaluations ne doivent plus etre produites localement lorsque Ollama echoue.
 
 ```python
 fallback_open_grade(...)
@@ -1504,3 +1504,982 @@ Deux tests supplémentaires vérifient :
 
 - la génération d'une évaluation QCM en mode fallback ;
 - la correction d'une réponse ouverte en mode fallback.
+
+## Lot 5 : Personnalisation avancée des évaluations et validation des notes
+
+### 62. `database/migrations/2026_05_22_000008_refine_assessments_for_editing_and_review.php`
+
+Rôle du fichier : ajouter les éléments nécessaires aux évaluations multi-sources et à la validation manuelle des notes.
+
+```php
+Schema::create('assessment_uploaded_file', ...)
+```
+
+Cette table pivot permet à une évaluation d'être générée depuis plusieurs supports de cours.
+
+```php
+$table->string('grading_status')->default('temp');
+```
+
+Cette ligne distingue une note temporaire d'une note finale validée par l'enseignant.
+
+```php
+$table->timestamp('finalized_at')->nullable();
+$table->foreignId('finalized_by')->nullable();
+```
+
+Ces lignes enregistrent le moment et l'utilisateur qui valide la note finale.
+
+```php
+$table->boolean('teacher_adjusted')->default(false);
+```
+
+Cette ligne indique qu'une réponse a été ajustée manuellement par l'enseignant.
+
+### 63. Modèles d'évaluation mis à jour
+
+`Assessment` possède maintenant une relation `sourceFiles()` pour représenter plusieurs supports.
+
+`AssessmentSubmission` possède `grading_status`, `finalized_at`, `finalized_by` et la méthode `isFinal()`.
+
+`AssessmentAnswer` possède `teacher_adjusted` pour tracer les corrections manuelles.
+
+### 64. `AssessmentController.php` enrichi
+
+La génération accepte maintenant :
+
+- `source_file_ids` : plusieurs fichiers sources ;
+- `multiple_choice_count` : nombre de QCM ;
+- `open_question_count` : nombre de questions ouvertes ;
+- `question_order` : `mixed`, `mcq_first`, `open_first` ou `as_generated`.
+
+```php
+update()
+```
+
+Cette méthode permet à l'enseignant de modifier le titre, la durée et toutes les questions avant les premières soumissions.
+
+```php
+reviewSubmission()
+```
+
+Cette méthode permet à l'enseignant d'ajuster les scores et feedbacks, puis de valider la note finale.
+
+```php
+assessmentForResponse()
+```
+
+Cette méthode affiche les réponses correctes seulement aux enseignants et administrateurs. Les étudiants ne reçoivent pas les bonnes réponses dans la consultation d'une évaluation.
+
+### 65. Routes d'évaluation ajoutées
+
+```php
+PUT /api/assessments/{assessment}
+PUT /api/assessment-submissions/{submission}/review
+```
+
+La première route sauvegarde l'évaluation éditée. La deuxième finalise une copie après correction enseignant.
+
+### 66. Service IA amélioré
+
+`GenerateAssessmentRequest` contient maintenant les nombres exacts de QCM et de questions ouvertes, ainsi que l'ordre souhaité.
+
+Le prompt de génération demande explicitement :
+
+- des questions liées à des notions concrètes du cours ;
+- des distracteurs plausibles mais faux pour les QCM ;
+- des réponses attendues utiles pour la correction pédagogique.
+
+Historique : ce lot avait encore une generation de secours locale plus stricte. Elle a ete supprimee au lot 13, car les evaluations doivent maintenant etre creees uniquement par Ollama.
+
+### 67. `AssessmentsPage.vue` redesign
+
+La page est devenue un espace de travail en trois zones :
+
+- génération d'évaluation à gauche ;
+- liste des évaluations au centre ;
+- édition, passage ou correction à droite.
+
+L'enseignant peut maintenant :
+
+- choisir plusieurs supports sources ;
+- définir le nombre exact de QCM et de questions ouvertes ;
+- choisir l'ordre des questions ;
+- modifier les énoncés, options, bonnes réponses, réponses attendues et points ;
+- ajouter ou supprimer une question ;
+- déplacer les questions vers le haut ou vers le bas ;
+- sauvegarder puis publier ;
+- revoir les copies étudiantes ;
+- modifier les scores et feedbacks ;
+- valider la note finale.
+
+L'étudiant reçoit d'abord une `Temp Grade`. Après validation par l'enseignant, la note devient `Final Grade`.
+
+### 68. Styles frontend ajoutés
+
+`style.css` contient maintenant les styles de l'espace d'évaluation :
+
+- `assessment-workspace` ;
+- `file-pick-list` ;
+- `editor-toolbar` ;
+- `editable-question` ;
+- `review-panel`.
+
+Ces styles rendent l'interface plus adaptée à un travail enseignant dense : sélection de supports, édition rapide et correction des copies.
+
+## Lot 6 : Qualité des questions générées et sélection propre des supports
+
+Ce lot corrige un problème observé pendant les tests manuels : une évaluation créée depuis un cours Java pouvait contenir des références à `Ollama` ou `Eduverse`. La cause était double : le backend pouvait envoyer les notes IA de secours au lieu du texte extrait du cours, et le prompt Python ne filtrait pas assez les termes liés à la plateforme.
+
+### 69. `app/Http/Controllers/Api/AssessmentController.php`
+
+Rôle du changement : garantir que la génération d'évaluation part du cours réel, pas du texte technique généré par la plateforme.
+
+```php
+$content = $this->assessmentSourceContent($file);
+```
+
+Cette ligne remplace l'ancien choix automatique entre `notes_markdown` et `extracted_text`. Le contrôleur appelle maintenant une méthode dédiée qui donne la priorité au texte extrait.
+
+```php
+private function assessmentSourceContent(UploadedFile $file): string
+```
+
+Cette méthode lit d'abord `extracted_text`. Si le texte extrait existe, il est utilisé pour l'évaluation. Les notes Markdown ne sont utilisées qu'en second choix, lorsque le texte extrait est vide.
+
+```php
+$extractedText = $this->sanitizeAssessmentSource((string) $file->extracted_text);
+```
+
+Cette ligne nettoie le texte extrait avant de l'envoyer au service Python.
+
+```php
+return $this->sanitizeAssessmentSource((string) $file->notes_markdown);
+```
+
+Cette ligne applique le même nettoyage aux notes Markdown lorsqu'elles sont le seul contenu disponible.
+
+```php
+private function sanitizeAssessmentSource(string $content): string
+```
+
+Cette méthode retire les lignes qui mentionnent `Ollama`, `Eduverse`, `fallback`, `assistant IA` ou `service IA`. Elle supprime aussi certains titres génériques issus des notes de secours.
+
+### 70. `ai-service/app/services/ollama.py`
+
+Rôle du changement : rendre la génération d'évaluations plus stricte et plus proche du cours.
+
+```python
+BANNED_ASSESSMENT_TERMS = (...)
+```
+
+Cette constante liste les mots interdits dans les questions générées : `ollama`, `eduverse`, `fallback`, `assistant ia`, `service ia`, `support` et quelques formulations techniques liées à la source.
+
+```python
+clean_source_text = sanitize_assessment_source(source_text)
+```
+
+Cette ligne nettoie le texte avant de construire le prompt. Depuis le lot 13, ce nettoyage ne sert plus a lancer une generation locale de secours.
+
+```python
+if len(questions) < mcq_count + oq_count:
+    raise ValueError(...)
+```
+
+Ce bloc etait l'ancien comportement strict. Depuis le lot 13, une reponse Ollama incomplete peut produire un brouillon partiel si au moins une question valide existe ; aucune generation locale ne complete les questions manquantes.
+
+```python
+Tu es un generateur d'evaluations pedagogiques...
+```
+
+Le prompt ne présente plus le modèle comme `Eduverse`. Il lui demande de générer des questions de cours et de ne jamais utiliser les mots de plateforme dans les énoncés, options ou réponses attendues.
+
+```python
+if contains_banned_assessment_terms(item):
+    continue
+```
+
+Cette ligne filtre chaque question normalisée. Une question qui mentionne la plateforme ou des mots meta est ignorée.
+
+```python
+def sanitize_assessment_source(source_text: str) -> str:
+```
+
+Cette fonction nettoie les lignes contenant des traces de fallback, puis remplace le mot `support` par `cours` pour éviter des énoncés comme "selon le support".
+
+```python
+def contains_banned_assessment_terms(value: Any) -> bool:
+```
+
+Cette fonction inspecte récursivement les questions, options, réponses attendues et métadonnées. Les mots simples sont comparés comme mots entiers afin de ne pas bloquer un texte anglais légitime comme "Java supports inheritance".
+
+### 71. `frontend/src/pages/AssessmentsPage.vue`
+
+Rôle du changement : remplacer la liste de cases visibles par un sélecteur compact et recherchable.
+
+```js
+const sourceDropdownOpen = ref(false)
+const sourceSearch = ref('')
+```
+
+Ces deux états pilotent l'ouverture du menu et le texte saisi dans la recherche.
+
+```js
+const filteredSourceFiles = computed(() => { ... })
+```
+
+Ce computed filtre les fichiers disponibles selon la classe choisie et la recherche saisie.
+
+```js
+const selectedSourceFiles = computed(() => { ... })
+```
+
+Ce computed retrouve les fichiers déjà sélectionnés afin d'afficher un résumé lisible.
+
+```js
+const sourceDropdownLabel = computed(() => { ... })
+```
+
+Ce computed affiche soit "Choisir les supports", soit le nom du fichier choisi, soit le nombre de supports sélectionnés.
+
+```js
+function handleClassroomChange() { ... }
+```
+
+Cette fonction vide la sélection de supports quand l'enseignant change de classe. Cela évite d'envoyer par erreur un fichier rattaché à une autre classe.
+
+```vue
+<button class="source-trigger" ...>
+```
+
+Ce bouton remplace la liste permanente de checkboxes. Il ouvre le menu de sélection.
+
+```vue
+<input v-model="sourceSearch" type="search" placeholder="Rechercher un support" />
+```
+
+Ce champ permet de retrouver rapidement un fichier quand la classe contient beaucoup de supports.
+
+```vue
+<label v-for="file in filteredSourceFiles" ...>
+```
+
+Les checkboxes existent toujours, mais elles sont maintenant rangées dans le menu déroulant filtré.
+
+### 72. `frontend/src/style.css`
+
+Rôle du changement : styliser le nouveau sélecteur multi-supports.
+
+```css
+.source-trigger { ... }
+```
+
+Cette classe donne au bouton l'apparence d'un champ de formulaire compact.
+
+```css
+.source-menu { ... }
+```
+
+Cette classe encadre le menu déroulant et garde la sélection lisible dans le panneau de génération.
+
+```css
+.source-search-field { ... }
+```
+
+Cette classe aligne l'icône de recherche et le champ de recherche.
+
+```css
+.source-options { max-height: 220px; overflow: auto; }
+```
+
+Ce bloc limite la hauteur de la liste et permet de défiler quand il y a beaucoup de fichiers.
+
+### 73. Tests ajoutés
+
+`AssessmentApiTest` contient maintenant un test qui vérifie que Laravel privilégie le texte extrait avant les notes générées lorsque l'ancien endpoint texte est utilisé, et que le payload ne contient pas `Ollama` ou `Eduverse`.
+
+`test_ai_service.py` contient maintenant un test qui force le mode fallback et vérifie que les questions générées depuis un cours Java ne contiennent pas `ollama`, `eduverse` ou `support`.
+
+## Lot 7 : Génération d'évaluations à partir des fichiers originaux
+
+Ce lot applique la nouvelle décision fonctionnelle : pour générer une évaluation, le service IA doit recevoir les fichiers sélectionnés par l'enseignant, les lire lui-même, puis produire les questions. Cela évite de dépendre uniquement d'un texte extrait ou de notes déjà stockées côté Laravel.
+
+### 74. `ai-service/app/schemas.py`
+
+Rôle du changement : ajouter un contrat JSON pour envoyer plusieurs fichiers au service IA.
+
+```python
+class AssessmentSourceFile(BaseModel):
+```
+
+Cette classe représente un fichier envoyé par Laravel. Elle contient le nom du fichier, son type MIME et son contenu encodé en base64.
+
+```python
+class GenerateAssessmentFromFilesRequest(BaseModel):
+```
+
+Cette classe reprend les mêmes paramètres que la génération d'évaluation classique, mais remplace `source_text` par `files`.
+
+```python
+files: List[AssessmentSourceFile] = Field(..., min_length=1)
+```
+
+Cette ligne impose au moins un fichier. Le professeur peut sélectionner plusieurs supports, et le service les combine avant la génération.
+
+### 75. `ai-service/app/main.py`
+
+Rôle du changement : exposer un endpoint qui lit réellement les fichiers avant de générer les questions.
+
+```python
+@app.post("/generate-assessment-from-files", response_model=GenerateAssessmentResponse)
+```
+
+Cette route reçoit les fichiers sélectionnés dans l'interface enseignant.
+
+```python
+text, metadata = extract_text_from_payload(...)
+```
+
+Cette ligne réutilise le même moteur d'extraction que l'upload : texte simple, PDF, DOCX et PPTX.
+
+```python
+source_sections.append(f"## {source_file.filename}\n\n{text}")
+```
+
+Chaque fichier devient une section nommée. Le modèle reçoit ainsi le contenu du cours avec le nom du support d'origine.
+
+```python
+source_text="\n\n---\n\n".join(source_sections)
+```
+
+Cette ligne combine plusieurs fichiers en un seul contexte de cours proprement séparé.
+
+```python
+metadata["source_mode"] = "uploaded_files"
+metadata["file_sources"] = file_metadata
+```
+
+Ces métadonnées indiquent que l'évaluation a été générée depuis les fichiers originaux, et conservent les informations d'extraction de chaque support.
+
+### 76. `ai-service/app/services/ollama.py`
+
+Rôle du changement : renforcer la qualité des questions lorsque le modèle reçoit le contenu lu depuis les fichiers.
+
+```python
+GENERIC_ASSESSMENT_PATTERNS = (...)
+```
+
+Cette constante liste les formulations trop vagues à rejeter, comme `idée principale`, `concept important` ou `résume le mieux`.
+
+```python
+Chaque question doit viser un element explicitement present dans le cours...
+```
+
+Cette contrainte ajoutée au prompt force le modèle à viser des éléments concrets : syntaxe, mot-clé, classe, méthode, règle, exemple ou définition.
+
+```python
+if contains_generic_assessment_pattern(item):
+    continue
+```
+
+Cette ligne ignore les questions qui restent trop génériques malgré le prompt.
+
+### 77. `app/Services/AiContentService.php`
+
+Rôle du changement : permettre à Laravel d'envoyer les fichiers privés au service Python.
+
+```php
+public function generateAssessmentFromFiles(array $payload, $sourceFiles): array
+```
+
+Cette méthode construit la requête vers `/generate-assessment-from-files`.
+
+```php
+Storage::disk('local')->exists($sourceFile->path)
+```
+
+Cette ligne vérifie que le fichier existe encore dans le stockage privé Laravel.
+
+```php
+'content_base64' => base64_encode(Storage::disk('local')->get($sourceFile->path)),
+```
+
+Cette ligne lit le fichier privé et l'encode en base64 pour l'envoyer dans un JSON.
+
+### 78. `app/Http/Controllers/Api/AssessmentController.php`
+
+Rôle du changement : utiliser les fichiers originaux comme chemin principal de génération.
+
+```php
+$assessmentPayload = [...]
+```
+
+Ce tableau regroupe le titre, le type de questions, le nombre de QCM, le nombre de questions ouvertes, l'ordre et le niveau IA.
+
+```php
+$result = $aiContentService->generateAssessmentFromFiles($assessmentPayload, $sourceFiles);
+```
+
+Cette ligne devient le chemin principal : l'évaluation est générée depuis les fichiers sélectionnés.
+
+```php
+$sourceText = $this->buildSourceText($sourceFiles);
+```
+
+Cette ligne reste utilisée seulement en secours. Si l'envoi direct des fichiers échoue, Laravel peut encore tenter l'ancien chemin basé sur le texte extrait ou les notes.
+
+```php
+'source_mode' => 'cached_text_fallback'
+```
+
+Cette métadonnée indique qu'une génération n'a pas utilisé le chemin principal par fichiers, mais le texte déjà stocké.
+
+### 79. Tests ajoutés ou adaptés
+
+`AssessmentApiTest` vérifie maintenant que la génération appelle `/generate-assessment-from-files`, que le payload ne contient pas `source_text`, et que le fichier original est bien envoyé en base64.
+
+`test_ai_service.py` vérifie maintenant que `/generate-assessment-from-files` extrait le contenu d'un fichier texte et retourne des questions avec les métadonnées `source_mode` et `file_sources`.
+
+## Lot 8 : Suppression du fallback heuristique des évaluations
+
+Ce lot corrige le problème des questions répétées du type `Quelle affirmation est correcte concernant programmation / orientée / objetpr ?`. Cette phrase venait de la génération locale de secours, pas du cours. La décision prise est donc simple : une évaluation doit être générée par Ollama et validée par des règles de qualité, sinon elle échoue clairement. Le système ne fabrique plus de questions heuristiques faibles.
+
+### 80. `ai-service/app/services/ollama.py`
+
+Rôle du changement : bloquer les questions répétitives, nettoyer davantage le cours et supprimer la génération d'évaluation de secours.
+
+```python
+clean_source_text = prepare_assessment_source(source_text)
+```
+
+Cette ligne remplace le nettoyage minimal par une préparation plus stricte du cours avant le prompt.
+
+```python
+if not clean_source_text:
+    raise HTTPException(...)
+```
+
+Cette vérification empêche de générer une évaluation si le nettoyage retire tout le contenu exploitable.
+
+```python
+metadata["quality_gate"] = "strict_ollama_validated"
+```
+
+Cette métadonnée indique que les questions viennent d'Ollama et ont passé les filtres de qualité.
+
+```python
+raise HTTPException(status_code=502, detail="Assessment generation failed quality validation...")
+```
+
+Cette erreur remplace l'ancien fallback. Si Ollama est indisponible ou produit des questions invalides, le professeur reçoit une erreur explicite au lieu d'une mauvaise évaluation.
+
+```python
+seen_prompts = set()
+```
+
+Cet ensemble mémorise les énoncés déjà acceptés.
+
+```python
+prompt_key = question_fingerprint(prompt)
+```
+
+Cette ligne transforme l'énoncé en empreinte normalisée afin de détecter les doublons malgré les différences mineures de ponctuation.
+
+```python
+if contains_generic_assessment_pattern(item):
+    continue
+```
+
+Cette règle rejette maintenant aussi les formulations comme `quelle affirmation est correcte concernant`.
+
+```python
+def prepare_assessment_source(source_text: str) -> str:
+```
+
+Cette fonction prépare le texte du cours avant l'envoi au modèle. Elle retire les puces, les traces de professeur comme `Pr:` ou `M. GHAILANI`, les numéros isolés, les doublons et certaines lignes de bruit.
+
+```python
+def is_course_noise_line(line: str) -> bool:
+```
+
+Cette fonction identifie les lignes qui ressemblent à des métadonnées de document plutôt qu'à du contenu pédagogique.
+
+```python
+def deduplicate_preserving_order(lines: List[str]) -> List[str]:
+```
+
+Cette fonction garde l'ordre du cours tout en supprimant les lignes répétées.
+
+### 81. `ai-service/.env.example`
+
+```env
+AI_ALLOW_FALLBACK=true
+```
+
+Cette variable reste utile pour les notes et la correction automatique des questions ouvertes.
+
+```env
+# Applies to notes and open-answer grading only. Assessment generation is strict...
+```
+
+Ce commentaire précise que les évaluations n'utilisent plus de fallback heuristique.
+
+### 82. Tests adaptés
+
+`test_ai_service.py` simule maintenant Ollama avec des réponses contrôlées pour tester la génération d'évaluations sans dépendre d'un vrai modèle pendant les tests.
+
+Un nouveau test vérifie que, même si `AI_ALLOW_FALLBACK=true`, l'indisponibilité d'Ollama retourne une erreur `502` pour les évaluations au lieu de produire des questions locales de mauvaise qualité.
+
+## Lot 9 : Diagnostic des erreurs Ollama
+
+Ce lot améliore le message d'erreur lorsque Ollama refuse de générer une réponse. Le cas observé est un `500 Internal Server Error` causé par un manque de mémoire disponible pour charger `llama3.1`.
+
+### 83. `ai-service/app/services/ollama.py`
+
+Rôle du changement : afficher la vraie raison renvoyée par Ollama.
+
+```python
+if response.is_error:
+    raise ValueError(ollama_error_message(response, model))
+```
+
+Cette condition remplace le `raise_for_status()` générique dans la génération principale. Elle permet de lire le corps JSON renvoyé par Ollama avant de construire l'erreur.
+
+```python
+def ollama_error_message(response: httpx.Response, model: str) -> str:
+```
+
+Cette fonction extrait `error` ou `detail` depuis la réponse Ollama. Si Ollama répond par exemple que le modèle demande plus de mémoire que celle disponible, ce message remonte maintenant jusqu'à Laravel.
+
+```python
+if "requires more system memory" in detail.lower():
+```
+
+Cette condition ajoute une recommandation pratique : installer un modèle plus petit, par exemple `qwen2.5:3b`, puis le configurer dans `.env`.
+
+### 84. `ai-service/.env.example`
+
+```env
+# Low-memory alternative: run `ollama pull qwen2.5:3b`, then use OLLAMA_MODEL=qwen2.5:3b.
+```
+
+Ce commentaire documente une configuration plus adaptée aux machines qui ne peuvent pas charger `llama3.1`.
+
+## Lot 10 : Generation d'evaluations ancrees dans le cours
+
+Ce lot corrige le probleme des questions generiques ou hors sujet. La generation d'evaluations ne demande plus a Ollama de produire tout l'examen en une seule reponse. Le service extrait d'abord des faits courts depuis le cours, puis demande une question a la fois pour chaque fait.
+
+### 85. `ai-service/app/services/ollama.py`
+
+Role du changement : transformer la generation d'evaluations en boucle controlee, avec validation stricte de chaque question.
+
+```python
+facts = assessment_facts(source_text[:max_chars])
+```
+
+Cette ligne decoupe le contenu nettoye en faits pedagogiques exploitables. Chaque fait devient une petite base de generation pour une question.
+
+```python
+next_type = next_required_question_type(...)
+```
+
+Cette fonction choisit le prochain type de question attendu selon le nombre de QCM, le nombre de questions ouvertes et l'ordre demande par l'enseignant.
+
+```python
+prompt = build_fact_question_prompt(...)
+```
+
+Le prompt ne contient qu'un seul fait du cours. Cette decision reduit les hallucinations, car le modele ne voit pas toute la plateforme ou tout le document a la fois.
+
+```python
+content, last_metadata = await ollama_generate(prompt, num_predict=num_predict, json_format=True)
+```
+
+L'appel active maintenant le mode JSON d'Ollama pour les evaluations. Cela force le modele a repondre avec un objet JSON plus facile a valider.
+
+```python
+default_source_quote=fact
+```
+
+Lorsque le petit modele local oublie `metadata.source_quote`, le service reutilise le fait exact donne au modele. Cette correction reste sure, car la generation de ce tour n'a recu qu'un seul fait du cours.
+
+```python
+if source_text and not is_grounded_question(item, source_text):
+    continue
+```
+
+Cette verification rejette toute question dont la citation n'existe pas dans le cours nettoye.
+
+```python
+if source_text and not has_grounded_answer(item):
+    continue
+```
+
+Cette verification rejette un QCM si la bonne reponse ne partage aucun mot important avec la citation du cours. Elle evite par exemple qu'une question sur une classe Java accepte `une fonction` comme bonne reponse.
+
+```python
+def clean_question_prompt(prompt: str) -> str:
+```
+
+Cette fonction retire les formulations techniques produites par le modele, comme `Selon le fait exact`, afin que l'enseignant voie une question propre.
+
+```python
+def normalize_for_grounding(text: str) -> str:
+```
+
+La normalisation retire aussi les accents. Ainsi, `etat` et `état` sont compares comme le meme mot pendant la validation.
+
+```python
+metadata["rejected_rounds"] = rejected_rounds
+```
+
+Cette metadonnee indique combien de generations ont ete rejetees par la validation qualite.
+
+### 86. `ai-service/tests/test_ai_service.py`
+
+Role du changement : tester la generation par tours successifs et le rejet des mauvaises questions.
+
+```python
+calls.append(prompt)
+```
+
+Les tests comptent les appels faits au modele simule pour verifier que le service peut construire une evaluation en plusieurs tours.
+
+```python
+assert "No heuristic fallback" in response.json()["detail"]
+```
+
+Ce test confirme que les evaluations ne reviennent pas a l'ancien fallback heuristique lorsque le modele echoue.
+
+```python
+assert "ollama" not in serialized_questions
+assert "eduverse" not in serialized_questions
+```
+
+Ces assertions verifient que les questions finales ne contiennent pas de termes lies a la plateforme ou au moteur IA.
+
+### 87. `ai-service/.env.example`
+
+```env
+OLLAMA_ASSESSMENT_NUM_PREDICT=1800
+OLLAMA_ASSESSMENT_ATTEMPTS=3
+```
+
+Ces variables donnent plus d'espace de generation aux evaluations et autorisent plusieurs tours par question demandee.
+
+```env
+# Low-memory alternative: run `ollama pull qwen2.5:3b`, then use OLLAMA_MODEL=qwen2.5:3b.
+```
+
+Cette note documente le modele plus leger utilise localement lorsque `llama3.1` demande trop de memoire.
+
+## Lot 11 : Stabilisation CORS et generation d'evaluations depuis PDF
+
+Ce lot corrige deux problemes observes pendant l'utilisation locale : une erreur `502` du service Python pendant `/generate-assessment-from-files`, puis une erreur CORS cote navigateur lorsque Laravel ne renvoyait pas une reponse JSON normale.
+
+### 88. `backend/config/cors.php`
+
+```php
+'allowed_origins' => explode(',', env('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,...')),
+```
+
+Cette configuration declare explicitement les origines Vite locales autorisees. Le frontend Vue lance sur `localhost:5173` ou `127.0.0.1:5173` peut donc appeler l'API Laravel.
+
+### 89. `backend/app/Services/AiContentService.php`
+
+```php
+->connectTimeout(10)
+```
+
+Cette ligne evite qu'une connexion au service IA reste bloquee trop longtemps avant meme de recevoir une reponse.
+
+### 90. `backend/app/Http/Controllers/Api/AssessmentController.php`
+
+```php
+if (! $this->shouldRetryAssessmentWithCachedText($exception)) {
+    return response()->json(['message' => $exception->getMessage()], 502);
+}
+```
+
+Cette condition evite un double appel IA lorsqu'une generation d'evaluation echoue deja pour une raison de qualite. Avant ce changement, Laravel pouvait relancer une deuxieme generation avec le texte en cache, ce qui doublait le temps d'attente et pouvait provoquer une erreur fatale PHP sans en-tetes CORS.
+
+```php
+private function shouldRetryAssessmentWithCachedText(Throwable $exception): bool
+```
+
+Cette fonction autorise le repli vers le texte extrait uniquement pour des problemes de lecture ou d'extraction de fichier. Les erreurs de validation qualite sont renvoyees directement au frontend.
+
+### 91. `ai-service/app/services/ollama.py`
+
+```python
+batch_plans.append(("multiple_choice", multiple_choice_count, 0, "mcq_first"))
+batch_plans.append(("open", 0, open_question_count, "open_first"))
+```
+
+La generation est maintenant separee en lots QCM et questions ouvertes. Cela evite de demander un grand JSON mixte a Ollama, qui pouvait depasser le temps disponible ou produire une reponse coupee.
+
+```python
+facts_section = "\n".join(f"{index}. {fact}" for index, fact in enumerate(...))
+```
+
+Les faits du cours sont numerotes. Le prompt demande une question par fait, ce qui aide le modele a rester ancre dans le PDF.
+
+```python
+candidates = normalize_questions(...)
+```
+
+Les questions candidates sont uniquement celles produites par Ollama. Le code local peut les nettoyer, les normaliser et les rejeter si elles sont generiques, mais il ne cree plus de questions a la place du modele.
+
+```python
+def merge_wrapped_lines(lines: List[Tuple[str, bool]]) -> List[str]:
+```
+
+Cette fonction reconstruit les phrases coupees par l'extraction PDF. Par exemple, une definition repartie sur plusieurs lignes redevient un fait exploitable.
+
+```python
+def is_useful_assessment_fact(fact: str) -> bool:
+```
+
+Cette fonction filtre les titres, dates, noms de professeur, fragments incomplets et lignes trop techniques issues du PDF.
+
+```python
+metadata["is_partial"] = accepted_total_count < total_requested
+```
+
+Cette metadonnee indique si Ollama a produit moins de questions valides que le nombre demande. Dans ce cas, Laravel cree quand meme un brouillon editable avec les questions valides.
+
+### 92. `.env` et `.env.example` du service IA
+
+```env
+OLLAMA_ASSESSMENT_NUM_PREDICT=650
+OLLAMA_ASSESSMENT_BATCH_NUM_PREDICT=1600
+OLLAMA_ASSESSMENT_ATTEMPTS=2
+```
+
+Ces valeurs reduisent les generations individuelles et gardent la generation d'un examen de 8 questions sous un temps acceptable avec `qwen2.5:3b`.
+
+## Lot 12 : Upload PDF et limites PHP locales
+
+Ce lot corrige l'erreur `The file failed to upload` observee lors du televersement d'un autre PDF. Le probleme venait de PHP CLI : Laravel acceptait 20 MB, mais PHP etait configure localement avec `upload_max_filesize=2M`.
+
+### 93. `backend/app/Http/Controllers/Api/FileController.php`
+
+```php
+private const MAX_UPLOAD_KB = 20480;
+private const MAX_UPLOAD_MB = 20;
+```
+
+Ces constantes centralisent la limite applicative des uploads : 20 MB.
+
+```php
+'file' => ['required', 'file', 'max:'.self::MAX_UPLOAD_KB],
+```
+
+Cette regle garde la validation Laravel alignee avec la limite officielle du projet.
+
+```php
+$this->uploadValidationMessages()
+```
+
+Cette methode remplace le message generique de Laravel par un message plus utile lorsque PHP refuse le fichier avant Laravel.
+
+```php
+ini_get('upload_max_filesize')
+ini_get('post_max_size')
+```
+
+Ces appels affichent les limites PHP reelles dans l'erreur API. En developpement local, elles peuvent etre plus basses que la limite Laravel.
+
+### 94. `backend/start-local.ps1`
+
+```powershell
+php -d upload_max_filesize=25M -d post_max_size=30M -d memory_limit=512M -d max_execution_time=240 artisan serve --host=$HostName --port=$Port
+```
+
+Ce script lance Laravel avec des limites PHP suffisantes pour les PDF du projet. Il faut l'utiliser a la place de `php artisan serve` lorsque l'on travaille avec des supports volumineux.
+
+### 95. `backend/composer.json`
+
+```json
+"serve:local": [
+  "@php -d upload_max_filesize=25M -d post_max_size=30M -d memory_limit=512M -d max_execution_time=240 artisan serve --host=127.0.0.1 --port=8000"
+]
+```
+
+Cette commande permet de lancer le backend avec `composer serve:local`.
+
+### 96. `frontend/src/pages/UploadsPage.vue`
+
+```javascript
+const maxUploadBytes = 20 * 1024 * 1024
+```
+
+Le frontend verifie maintenant la taille du fichier avant l'envoi.
+
+```vue
+accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.py,.java,.js,.c,.cpp,.php,.html,.css,.json,.md"
+```
+
+Le champ de selection propose uniquement les types de fichiers supportes par Eduverse.
+
+## Lot 13 : Evaluations creees uniquement par l'IA
+
+Ce lot remplace definitivement la completion locale des questions par un flux strictement IA. Eduverse extrait les faits du cours, les envoie a Ollama, valide la qualite des questions recues, puis cree un brouillon avec les questions acceptees. Si Ollama produit moins de questions que demande, le brouillon est marque comme partiel au lieu d'etre complete par des questions fabriquees localement.
+
+### 97. `ai-service/app/services/ollama.py`
+
+```python
+accepted: List[Dict[str, Any]] = []
+seen_prompts = set()
+rejected_rounds = 0
+facts = assessment_facts(source_text[:max_chars])
+```
+
+`accepted` contient uniquement les questions acceptees apres validation. `seen_prompts` evite les doublons. `rejected_rounds` compte les tours ou la reponse Ollama est invalide, generique ou inutilisable. `assessment_facts` garde le role d'extraction : il prepare le contexte, mais ne fabrique pas de questions.
+
+```python
+content, last_metadata = await ollama_generate(prompt, num_predict=batch_num_predict, json_format=True)
+payload = parse_json_response(content)
+candidates = normalize_questions(...)
+```
+
+Ces lignes appellent Ollama, lisent le JSON retourne, puis normalisent les questions. Une question n'est acceptee que si elle a un type valide, un enonce precis, des options valides pour les QCM, et une citation source exploitable fournie par Ollama dans `metadata.source_quote`.
+
+```python
+merge_questions(...)
+```
+
+Cette fonction ajoute seulement les questions IA valides. Elle ne cree aucune option, aucun enonce et aucune reponse attendue. Les anciennes fonctions de completion locale comme `grounded_completion_questions`, `build_grounded_mcq`, `compact_fact_answer` et `concept_label` ont ete supprimees pour eviter les QCM repetitifs du type "Que faut-il retenir concernant...".
+
+```python
+if not source_quote or is_placeholder_source_quote(source_quote):
+    continue
+```
+
+Cette condition rend `metadata.source_quote` obligatoire. Le service ne rattache plus lui-meme une citation a une question qui ne l'a pas fournie.
+
+```python
+except (httpx.HTTPError, ValueError, json.JSONDecodeError) as exc:
+    last_metadata = {...}
+    rejected_rounds += 1
+    continue
+```
+
+Si un tour Ollama echoue apres avoir deja accepte des questions, le service continue et retourne un brouillon partiel. Cela evite de perdre les bonnes questions a cause d'une erreur tardive du modele local.
+
+```python
+if accepted_total_count == 0:
+    raise ValueError(...)
+```
+
+Si aucune question IA n'est valide, le service renvoie une erreur `502`. Eduverse prefere bloquer la generation plutot que d'afficher des questions generiques ou hors sujet.
+
+```python
+metadata["requested_total_count"] = total_requested
+metadata["accepted_total_count"] = accepted_total_count
+metadata["missing_total_count"] = missing_mcq_count + missing_open_count
+metadata["is_partial"] = accepted_total_count < total_requested
+```
+
+Ces metadonnees decrivent le resultat exact de la generation : nombre demande, nombre accepte, nombre manquant et statut partiel.
+
+### 98. `ai-service/tests/test_ai_service.py`
+
+```python
+assert "grounded_completion_count" not in response.json()["metadata"]
+```
+
+Ce test verifie que la metadonnee de completion locale n'existe plus.
+
+```python
+assert payload["metadata"]["is_partial"] is True
+assert payload["metadata"]["missing_multiple_choice_count"] == 2
+```
+
+Ce test confirme qu'une generation incomplete reste utilisable sous forme de brouillon partiel lorsque Ollama fournit au moins une question valide.
+
+```python
+assert response.status_code == 502
+```
+
+Ce test confirme qu'une generation sans aucune question valide echoue clairement, sans repli heuristique.
+
+### 99. `backend/app/Http/Controllers/Api/AssessmentController.php`
+
+```php
+$aiMetadata = $this->assessmentGenerationMetadata($result['metadata'] ?? [], $questions, $plan);
+```
+
+Laravel recalcule les metadonnees apres normalisation finale. Ainsi, si Laravel retire une question invalide, les compteurs affiches au professeur restent coherents.
+
+```php
+'ai_metadata' => $aiMetadata,
+```
+
+Les metadonnees partielles sont stockees avec l'evaluation. Le frontend peut donc afficher l'avertissement meme apres rechargement de la page.
+
+```php
+private function assessmentGenerationMetadata(array $metadata, array $questions, array $plan): array
+```
+
+Cette methode calcule les nombres de QCM et de questions ouvertes generes, les nombres demandes, les questions manquantes et le drapeau `is_partial`.
+
+```php
+abort_unless($assessment->questions()->exists(), 422, ...)
+```
+
+La publication reste possible tant qu'au moins une question existe. Un professeur peut donc publier un brouillon partiel apres verification, ou ajouter les questions manquantes manuellement avant publication.
+
+### 100. `backend/tests/Feature/AssessmentApiTest.php`
+
+```php
+->assertJsonPath('data.ai_metadata.is_partial', true)
+->assertJsonPath('data.ai_metadata.missing_total_count', 2)
+```
+
+Ce test verifie que Laravel cree bien un brouillon partiel avec les metadonnees attendues.
+
+```php
+$this->postJson("/api/assessments/{$response->json('data.id')}/publish")
+```
+
+Ce test confirme que la publication d'un brouillon plus court est autorisee apres decision de l'enseignant.
+
+### 101. `frontend/src/pages/AssessmentsPage.vue`
+
+```javascript
+success.value = partialGenerationMessage(activeAssessment.value)
+  || 'Evaluation generee. Vous pouvez la modifier avant publication.'
+```
+
+Apres generation, le frontend affiche un message special si l'evaluation est partielle.
+
+```javascript
+function generationCountLabel(assessment) { ... }
+function generationDetailLabel(assessment) { ... }
+function partialGenerationMessage(assessment) { ... }
+```
+
+Ces fonctions lisent `ai_metadata` et preparent les libelles visibles : total genere, total demande, repartition QCM/ouvertes et avertissement de generation partielle.
+
+```vue
+<div v-if="generationMeta(activeAssessment).requested_total_count" class="generation-summary">
+```
+
+Ce bloc affiche le resume de generation dans l'editeur enseignant, juste avant les boutons d'ajout, sauvegarde et publication.
+
+```vue
+<span v-if="assessment.ai_metadata?.is_partial" class="tag warning-tag">Partielle</span>
+```
+
+Dans la liste des evaluations, cette etiquette signale les brouillons crees avec moins de questions que demande.
+
+### 102. `frontend/src/style.css`
+
+```css
+.generation-summary { ... }
+.generation-summary-warning { ... }
+.warning-tag { ... }
+```
+
+Ces classes ajoutent un encadre discret pour le resume de generation. La variante jaune attire l'attention sur une generation partielle sans bloquer le travail de l'enseignant.

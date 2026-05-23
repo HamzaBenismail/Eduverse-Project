@@ -280,7 +280,8 @@ textarea {
 
 .content-panel,
 .dashboard-grid,
-.split-layout {
+.split-layout,
+.assessment-workspace {
   min-width: 0;
 }
 
@@ -312,6 +313,13 @@ textarea {
 .split-layout {
   display: grid;
   grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.assessment-workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(280px, 420px) minmax(0, 1.2fr);
   gap: 18px;
   align-items: start;
 }
@@ -355,6 +363,132 @@ textarea {
   gap: 8px;
 }
 
+.compact-list .list-item {
+  align-items: flex-start;
+}
+
+.field-block {
+  display: grid;
+  gap: 8px;
+  color: #344054;
+  font-size: 14px;
+}
+
+.file-pick-list {
+  display: grid;
+  gap: 8px;
+  max-height: 210px;
+  overflow: auto;
+  border: 1px solid #d9e3ef;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fbfdff;
+}
+
+.source-picker {
+  position: relative;
+}
+
+.source-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0 12px;
+  color: #18212f;
+  background: #ffffff;
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.source-trigger.open {
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+}
+
+.source-trigger span {
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-trigger svg {
+  flex: 0 0 auto;
+}
+
+.source-menu {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #d9e3ef;
+  border-radius: 8px;
+  padding: 10px;
+  background: #fbfdff;
+}
+
+.source-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 0 10px;
+  color: #64748b;
+  background: #ffffff;
+}
+
+.source-search-field input {
+  min-width: 0;
+  border: 0;
+  padding: 9px 0;
+}
+
+.source-search-field input:focus {
+  outline: 0;
+}
+
+.source-options {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.source-option {
+  min-width: 0;
+  border-radius: 6px;
+  padding: 7px 8px;
+}
+
+.source-option:hover {
+  background: #eef8f7;
+}
+
+.source-option span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-picked-text {
+  margin: 0;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.compact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .inline-error {
   color: #9f1239;
 }
@@ -366,10 +500,70 @@ textarea {
 }
 
 .assessment-panel,
-.result-panel {
+.assessment-detail,
+.result-panel,
+.review-panel {
   margin-top: 18px;
   border-top: 1px solid #edf2f7;
   padding-top: 18px;
+}
+
+.assessment-detail {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.assessment-meta {
+  grid-template-columns: minmax(0, 1.4fr) minmax(120px, 0.6fr);
+  margin: 14px 0;
+}
+
+.editor-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.generation-summary {
+  display: grid;
+  gap: 6px;
+  border: 1px solid #bfd7d4;
+  border-radius: 8px;
+  margin-bottom: 14px;
+  padding: 12px;
+  color: #164e63;
+  background: #f0fdfa;
+}
+
+.generation-summary div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.generation-summary strong {
+  color: #0f766e;
+}
+
+.generation-summary span,
+.generation-summary p {
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.generation-summary-warning {
+  border-color: #f2c46d;
+  color: #854d0e;
+  background: #fffbeb;
+}
+
+.generation-summary-warning strong {
+  color: #92400e;
 }
 
 .question-list {
@@ -384,6 +578,10 @@ textarea {
   border-radius: 8px;
   padding: 14px;
   background: #ffffff;
+}
+
+.editable-question {
+  background: #fbfdff;
 }
 
 .question-card p {
@@ -406,6 +604,11 @@ textarea {
 .option-list {
   display: grid;
   gap: 8px;
+}
+
+.danger-icon {
+  color: #9f1239;
+  background: #fff1f2;
 }
 
 .option-row,
@@ -444,10 +647,16 @@ textarea {
   white-space: nowrap;
 }
 
+.warning-tag {
+  color: #92400e;
+  background: #fffbeb;
+}
+
 @media (max-width: 860px) {
   .auth-panel,
   .app-shell,
   .split-layout,
+  .assessment-workspace,
   .dashboard-grid {
     grid-template-columns: 1fr;
   }
@@ -464,5 +673,10 @@ textarea {
 
   .profile-pill {
     white-space: normal;
+  }
+
+  .compact-grid,
+  .assessment-meta {
+    grid-template-columns: 1fr;
   }
 }

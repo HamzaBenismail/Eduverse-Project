@@ -31,6 +31,26 @@ class GenerateAssessmentRequest(BaseModel):
     source_text: str = Field(..., min_length=1)
     question_mode: Literal["open", "multiple_choice", "mixed"]
     questions_count: int = Field(..., ge=1, le=20)
+    multiple_choice_count: Optional[int] = Field(default=None, ge=0, le=20)
+    open_question_count: Optional[int] = Field(default=None, ge=0, le=20)
+    question_order: Literal["mixed", "mcq_first", "open_first", "as_generated"] = "mixed"
+    ai_level: Optional[int] = Field(default=None, ge=0, le=100)
+
+
+class AssessmentSourceFile(BaseModel):
+    filename: str = Field(..., min_length=1)
+    mime_type: Optional[str] = None
+    content_base64: str = Field(..., min_length=1)
+
+
+class GenerateAssessmentFromFilesRequest(BaseModel):
+    title: str = Field(..., min_length=1)
+    files: List[AssessmentSourceFile] = Field(..., min_length=1)
+    question_mode: Literal["open", "multiple_choice", "mixed"]
+    questions_count: int = Field(..., ge=1, le=20)
+    multiple_choice_count: Optional[int] = Field(default=None, ge=0, le=20)
+    open_question_count: Optional[int] = Field(default=None, ge=0, le=20)
+    question_order: Literal["mixed", "mcq_first", "open_first", "as_generated"] = "mixed"
     ai_level: Optional[int] = Field(default=None, ge=0, le=100)
 
 
